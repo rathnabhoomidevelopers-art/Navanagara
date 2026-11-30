@@ -24,6 +24,8 @@ export function ReceiptList() {
   const [editData, setEditData] = useState({});
   const [downloadingId, setDownloadingId] = useState(null);
   const [memberImage, setMemberImage] = useState(null);
+  const [receiptToDelete, setReceiptToDelete] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   // Download receipt PDF — same format as ReceiptForm
   const handleDownloadReceipt = async (receipt) => {
@@ -116,6 +118,32 @@ export function ReceiptList() {
     } catch (err) {
       console.error("Error updating", err);
       alert("Failed to update receipt.");
+    }
+  };
+
+  // Delete receipt — SuperAdmin only (backend also enforces this)
+  const handleDeleteReceipt = async () => {
+    if (!receiptToDelete) return;
+    const id = receiptToDelete._id;
+    setDeletingId(id);
+    try {
+      await axios.delete(`${API_BASE}/receipts/${id}`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+        },
+      });
+      SetMemberDetails((prev) => prev.filter((m) => m._id !== id));
+      setFilteredMembers((prev) => prev.filter((m) => m._id !== id));
+      if (selectedMember?._id === id) closeModal();
+      setReceiptToDelete(null);
+      alert("Receipt deleted successfully!");
+    } catch (err) {
+      console.error("Error deleting receipt", err);
+      alert(
+        err.response?.data?.message || "Failed to delete receipt. Please try again.",
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -268,6 +296,29 @@ export function ReceiptList() {
                           </>
                         )}
                       </button>
+                      {isSuperAdmin && (
+                        <button
+                          onClick={() => setReceiptToDelete(member)}
+                          disabled={deletingId === member._id}
+                          title="Delete receipt"
+                          className="font-medium border-1 py-[6px] px-[10px] border-red-500 rounded text-[14px] text-red-500 hover:bg-red-500 hover:text-white transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1"
+                        >
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            />
+                          </svg>
+                          {deletingId === member._id ? "..." : "Delete"}
+                        </button>
+                      )}
                       {member.cancelled && (
                         <div className="my-2">
                           {" "}
@@ -323,6 +374,14 @@ export function ReceiptList() {
               </button>
 
               <div className="flex items-center gap-3">
+                {isSuperAdmin && !isEditing && (
+                  <button
+                    onClick={() => setReceiptToDelete(selectedMember)}
+                    className="border border-red-500 text-red-500 px-5 py-2 rounded-full font-semibold hover:bg-red-500 hover:text-white transition-colors"
+                  >
+                    Delete
+                  </button>
+                )}
                 {selectedMember.cancelled && (
                   <span className="bg-red-100 text-red-600 text-sm font-semibold px-4 py-2 rounded-full border border-red-300">
                     ✕ Cancelled
@@ -541,6 +600,61 @@ export function ReceiptList() {
                   </div>
                 </dl>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {receiptToDelete && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4"
+          onClick={() => !deletingId && setReceiptToDelete(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-[440px] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-semibold text-gray-800 mb-2">
+              Delete this receipt?
+            </h3>
+            <p className="text-gray-600 text-sm mb-4">
+              This permanently removes the receipt from the system and cannot be
+              undone.
+            </p>
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-gray-700 mb-6 space-y-1">
+              <div>
+                <span className="font-semibold">Receipt No:</span>{" "}
+                {receiptToDelete.receipt_no || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Name:</span>{" "}
+                {receiptToDelete.name || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Seniority No:</span>{" "}
+                {receiptToDelete.seniority_no || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Amount:</span>{" "}
+                {receiptToDelete.amountpaid
+                  ? `Rs.${Number(receiptToDelete.amountpaid).toLocaleString("en-IN")}`
+                  : "-"}
+              </div>
+            </div>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setReceiptToDelete(null)}
+                disabled={!!deletingId}
+                className="border border-gray-400 text-gray-600 px-5 py-2 rounded-full font-semibold hover:bg-gray-100 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteReceipt}
+                disabled={!!deletingId}
+                className="bg-red-500 text-white px-5 py-2 rounded-full font-semibold hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {deletingId ? "Deleting..." : "Yes, Delete"}
+              </button>
             </div>
           </div>
         </div>
