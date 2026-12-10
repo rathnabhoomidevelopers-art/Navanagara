@@ -19,6 +19,8 @@ export function MemberList() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState({});
+  const [memberToDelete, setMemberToDelete] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     axios
@@ -66,6 +68,33 @@ export function MemberList() {
     } catch (err) {
       console.error("Error updating member", err);
       alert("Failed to update member.");
+    }
+  };
+
+  // Delete member — SuperAdmin only (backend also enforces this and refuses
+  // if the member still has receipts or an active site booking)
+  const handleDeleteMember = async () => {
+    if (!memberToDelete) return;
+    const id = memberToDelete._id;
+    setDeletingId(id);
+    try {
+      await axios.delete(`${API_BASE}/members/${id}`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+        },
+      });
+      SetMemberDetails((prev) => prev.filter((m) => m._id !== id));
+      if (selectedMember?._id === id) closeModal();
+      setMemberToDelete(null);
+      alert("Member deleted successfully!");
+    } catch (err) {
+      console.error("Error deleting member", err);
+      alert(
+        err.response?.data?.message ||
+          "Failed to delete member. Please try again.",
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -126,13 +155,38 @@ export function MemberList() {
                   <td className="px-6 py-4 text-gray-700 font-medium">
                     {member.membershiptype || "-"}
                   </td>
-                  <td>
-                    <button
-                      onClick={() => handleViewDetails(member)}
-                      className="w-[170px] font-medium border-1 py-[6px] px-[10px] border-[#8356D6] rounded text-[14px] text-[#8356D6] hover:bg-[#8356D6] hover:text-white transition-colors duration-200"
-                    >
-                      View Details
-                    </button>
+                  <td className="pr-4">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleViewDetails(member)}
+                        className="w-[170px] font-medium border-1 py-[6px] px-[10px] border-[#8356D6] rounded text-[14px] text-[#8356D6] hover:bg-[#8356D6] hover:text-white transition-colors duration-200"
+                      >
+                        View Details
+                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          onClick={() => setMemberToDelete(member)}
+                          disabled={deletingId === member._id}
+                          title="Delete member"
+                          className="font-medium border-1 py-[6px] px-[10px] border-red-500 rounded text-[14px] text-red-500 hover:bg-red-500 hover:text-white transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1"
+                        >
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            />
+                          </svg>
+                          {deletingId === member._id ? "..." : "Delete"}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -174,9 +228,17 @@ export function MemberList() {
                 <span className="font-medium">Back to Member List</span>
               </button>
 
-              {/* Edit/Save buttons - only for superadmin */}
+              {/* Delete/Edit/Save buttons - only for superadmin */}
               {isSuperAdmin && (
                 <div className="flex gap-2">
+                  {!isEditing && (
+                    <button
+                      onClick={() => setMemberToDelete(selectedMember)}
+                      className="border border-red-500 text-red-500 px-5 py-2 rounded-full font-semibold hover:bg-red-500 hover:text-white transition-colors"
+                    >
+                      Delete
+                    </button>
+                  )}
                   {isEditing ? (
                     <>
                       <button
@@ -491,6 +553,61 @@ export function MemberList() {
                 )}
 
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {memberToDelete && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4"
+          onClick={() => !deletingId && setMemberToDelete(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-[440px] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-semibold text-gray-800 mb-2">
+              Delete this member?
+            </h3>
+            <p className="text-gray-600 text-sm mb-4">
+              This permanently removes the membership and the member's login
+              from the system and cannot be undone. A member who still has
+              receipts or an active site booking cannot be deleted.
+            </p>
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-gray-700 mb-6 space-y-1">
+              <div>
+                <span className="font-semibold">Name:</span>{" "}
+                {memberToDelete.name || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Seniority No:</span>{" "}
+                {memberToDelete.seniority_no || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Membership Type:</span>{" "}
+                {memberToDelete.membershiptype || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Mobile:</span>{" "}
+                {memberToDelete.mobile || "-"}
+              </div>
+            </div>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setMemberToDelete(null)}
+                disabled={!!deletingId}
+                className="border border-gray-400 text-gray-600 px-5 py-2 rounded-full font-semibold hover:bg-gray-100 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteMember}
+                disabled={!!deletingId}
+                className="bg-red-500 text-white px-5 py-2 rounded-full font-semibold hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {deletingId ? "Deleting..." : "Yes, Delete"}
+              </button>
             </div>
           </div>
         </div>
