@@ -23,6 +23,8 @@ export function SiteBookingList() {
   const [showCancelPopup, setShowCancelPopup] = useState(false);
   const [cancelPdf, setCancelPdf] = useState(null);
   const [cancellingMember, setCancellingMember] = useState(null);
+  const [bookingToDelete, setBookingToDelete] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   // Receipt-based payment tracking
   const [memberReceipts, setMemberReceipts] = useState([]);
@@ -276,6 +278,34 @@ export function SiteBookingList() {
     }
   };
 
+  // Delete site booking — SuperAdmin only (backend also enforces this).
+  // The member and their receipts are kept.
+  const handleDeleteBooking = async () => {
+    if (!bookingToDelete) return;
+    const id = bookingToDelete._id;
+    setDeletingId(id);
+    try {
+      await axios.delete(`${API_BASE}/sitebookings/${id}`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+        },
+      });
+      SetMemberDetails((prev) => prev.filter((m) => m._id !== id));
+      setFilteredMembers((prev) => prev.filter((m) => m._id !== id));
+      if (selectedMember?._id === id) closeModal();
+      setBookingToDelete(null);
+      toast.success("Site booking deleted successfully!");
+    } catch (err) {
+      console.error("Error deleting site booking", err);
+      toast.error(
+        err.response?.data?.message ||
+          "Failed to delete site booking. Please try again.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleCancelPopupClose = () => {
     setShowCancelPopup(false);
     setCancelPdf(null);
@@ -422,6 +452,29 @@ export function SiteBookingList() {
                           Cancel
                         </button>
                       )}
+                      {isSuperAdmin && (
+                        <button
+                          onClick={() => setBookingToDelete(member)}
+                          disabled={deletingId === member._id}
+                          title="Delete site booking"
+                          className="font-medium border-1 py-[6px] px-[10px] border-red-500 rounded text-[14px] text-red-500 hover:bg-red-500 hover:text-white transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1"
+                        >
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            />
+                          </svg>
+                          {deletingId === member._id ? "..." : "Delete"}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -473,6 +526,14 @@ export function SiteBookingList() {
               </button>
 
               <div className="flex items-center gap-3">
+                {isSuperAdmin && !isEditing && !showMemberDetails && (
+                  <button
+                    onClick={() => setBookingToDelete(selectedMember)}
+                    className="border border-red-500 text-red-500 px-5 py-2 rounded-full font-semibold hover:bg-red-500 hover:text-white transition-colors"
+                  >
+                    Delete
+                  </button>
+                )}
                 {selectedMember.cancelled && (
                   <span className="bg-red-100 text-red-600 text-sm font-semibold px-4 py-2 rounded-full border border-red-300">
                     ✕ Cancelled
@@ -1036,6 +1097,64 @@ export function SiteBookingList() {
                 className="px-6 py-2 bg-red-500 text-white rounded-full font-semibold hover:bg-red-600"
               >
                 OK - Submit Cancellation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bookingToDelete && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4"
+          onClick={() => !deletingId && setBookingToDelete(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-[440px] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-semibold text-gray-800 mb-2">
+              Delete this site booking?
+            </h3>
+            <p className="text-gray-600 text-sm mb-4">
+              This permanently removes the site booking and cannot be undone.
+              The member and their receipts will be kept.
+            </p>
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-gray-700 mb-6 space-y-1">
+              <div>
+                <span className="font-semibold">Name:</span>{" "}
+                {bookingToDelete.name || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Seniority No:</span>{" "}
+                {bookingToDelete.seniority_no || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Project:</span>{" "}
+                {bookingToDelete.projectname || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Site Dimension:</span>{" "}
+                {bookingToDelete.sitedimension || "-"}
+              </div>
+              <div>
+                <span className="font-semibold">Status:</span>{" "}
+                {bookingToDelete.cancelled ? "Cancelled" : "Active"}
+              </div>
+            </div>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setBookingToDelete(null)}
+                disabled={!!deletingId}
+                className="border border-gray-400 text-gray-600 px-5 py-2 rounded-full font-semibold hover:bg-gray-100 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteBooking}
+                disabled={!!deletingId}
+                className="bg-red-500 text-white px-5 py-2 rounded-full font-semibold hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {deletingId ? "Deleting..." : "Yes, Delete"}
               </button>
             </div>
           </div>
