@@ -71,8 +71,8 @@ export function MemberList() {
     }
   };
 
-  // Delete member — SuperAdmin only (backend also enforces this and refuses
-  // if the member still has receipts or an active site booking)
+  // Delete member — SuperAdmin only (backend also enforces this).
+  // Receipts and site bookings of this member are kept.
   const handleDeleteMember = async () => {
     if (!memberToDelete) return;
     const id = memberToDelete._id;
@@ -572,8 +572,8 @@ export function MemberList() {
             </h3>
             <p className="text-gray-600 text-sm mb-4">
               This permanently removes the membership and the member's login
-              from the system and cannot be undone. A member who still has
-              receipts or an active site booking cannot be deleted.
+              and cannot be undone. Their receipts and site bookings will be
+              kept.
             </p>
             <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-gray-700 mb-6 space-y-1">
               <div>
