@@ -1,9 +1,12 @@
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { isSuperAdminPath } from "../utils/auth";
 
 export function Header() {
   const navigate = useNavigate();
 
-  const isSuperAdmin = !!localStorage.getItem("superAdminToken");
+  const location = useLocation();
+  // Role comes from the current page, not from leftover tokens
+  const isSuperAdmin = isSuperAdminPath(location.pathname);
 
   const storedData = isSuperAdmin
     ? localStorage.getItem("superAdminData")

@@ -1,13 +1,17 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { getAuthToken, isSuperAdminPath } from "../utils/auth";
 import { Header } from "./Header";
 import { toast } from "react-toastify";
 
 const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:3001";
 
 export function SiteBookingList() {
-  const isSuperAdmin = !!localStorage.getItem("superAdminToken");
-  const isAdmin = !!localStorage.getItem("adminToken");
+  const location = useLocation();
+  // SuperAdmin-only actions (edit/delete) show only on /superadmin pages
+  const isSuperAdmin = isSuperAdminPath(location.pathname);
+  const isAdmin = !isSuperAdmin && !!localStorage.getItem("adminToken");
   const canCancel = isSuperAdmin || isAdmin;
 
   const headers = ["Date", "Member Name", "Seniority No.", "Project Name", ""];
@@ -88,8 +92,7 @@ export function SiteBookingList() {
     setIsFetchingReceipts(true);
     try {
       const token =
-        localStorage.getItem("superAdminToken") ||
-        localStorage.getItem("adminToken");
+        getAuthToken();
       const res = await axios.get(`${API_BASE}/receipts`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -145,8 +148,7 @@ export function SiteBookingList() {
 
   const handleSave = async () => {
     const token =
-      localStorage.getItem("superAdminToken") ||
-      localStorage.getItem("adminToken");
+      getAuthToken();
 
     const payload = {
       seniority_no: editData.seniority_no,
@@ -252,8 +254,7 @@ export function SiteBookingList() {
     formData.append("bookingId", cancellingMember._id);
 
     const token =
-      localStorage.getItem("superAdminToken") ||
-      localStorage.getItem("adminToken");
+      getAuthToken();
 
     try {
       await axios.post(`${API_BASE}/sitebooking/cancel`, formData, {
@@ -287,7 +288,7 @@ export function SiteBookingList() {
     try {
       await axios.delete(`${API_BASE}/sitebookings/${id}`, {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       SetMemberDetails((prev) => prev.filter((m) => m._id !== id));

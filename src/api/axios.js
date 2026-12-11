@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getAuthToken, isSuperAdminPath } from "../utils/auth";
 
 // Base URL from environment variable or default to production backend
 const API_BASE_URL = process.env.REACT_APP_API_BASE || "http://localhost:3001";
@@ -15,9 +16,8 @@ const axiosInstance = axios.create({
 // Request interceptor - Add auth token to all requests
 axiosInstance.interceptors.request.use(
   (config) => {
-    const token =
-      localStorage.getItem("adminToken") ||
-      localStorage.getItem("superAdminToken");
+    // Use the token for the role of the current page
+    const token = getAuthToken();
 
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -50,7 +50,7 @@ axiosInstance.interceptors.response.use(
 
       if (status === 401) {
         console.error("Authentication failed. Redirecting to login...");
-        if (localStorage.getItem("superAdminToken")) {
+        if (isSuperAdminPath()) {
           localStorage.removeItem("superAdminToken");
           localStorage.removeItem("superAdminData");
           window.location.href = "/superadmin";

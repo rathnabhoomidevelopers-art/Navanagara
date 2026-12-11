@@ -1,3 +1,4 @@
+import { getAuthToken } from "./auth";
 /**
  * generateReceiptPDF
  *
@@ -202,8 +203,7 @@ export const generateReceiptPDF = async (receipt) => {
   try {
     const token =
       localStorage.getItem("memberToken") ||
-      localStorage.getItem("adminToken") ||
-      localStorage.getItem("superAdminToken");
+      getAuthToken();
 
     const res = await fetch(`${API_BASE}/receipts/${receipt._id}/download`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},

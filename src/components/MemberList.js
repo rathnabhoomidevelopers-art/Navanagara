@@ -1,11 +1,15 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { getAuthToken, isSuperAdminPath } from "../utils/auth";
 import { Header } from "./Header";
 
 const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:3001";
 
 export function MemberList() {
-  const isSuperAdmin = !!localStorage.getItem("superAdminToken");
+  const location = useLocation();
+  // SuperAdmin-only actions (edit/delete) show only on /superadmin pages
+  const isSuperAdmin = isSuperAdminPath(location.pathname);
 
   const headers = [
     "Date",
@@ -55,7 +59,7 @@ export function MemberList() {
         editData,
         {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+            Authorization: `Bearer ${getAuthToken()}`,
           },
         },
       );
@@ -80,7 +84,7 @@ export function MemberList() {
     try {
       await axios.delete(`${API_BASE}/members/${id}`, {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("superAdminToken")}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       SetMemberDetails((prev) => prev.filter((m) => m._id !== id));
