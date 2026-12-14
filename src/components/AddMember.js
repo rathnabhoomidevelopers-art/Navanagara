@@ -10,6 +10,20 @@ const MEMBERSHIP_FEES = 2500;
 const API_BASE =
   process.env.REACT_APP_API_BASE || "http://localhost:3001";
 
+// Banks for the membership fee payment (same list as the Receipt form)
+const BANKS = [
+  "State Bank Of India",
+  "HDFC Bank",
+  "ICICI Bank",
+  "Axis Bank",
+  "Punjab National Bank",
+  "Bank of Baroda",
+  "Canara Bank",
+  "Union Bank of India",
+  "Kotak Mahindra Bank",
+  "IndusInd Bank",
+];
+
 const membershipTypes = [
   { label: "Associate Member", value: "Associate Member" },
   { label: "Permanent Member", value: "Permanent Member" },
@@ -20,6 +34,13 @@ const AddMember = () => {
   const [isFormCompleted, setIsFormCompleted] = useState(false);
   const [seniorityInput, setSeniorityInput] = useState("");
   const [fullSeniorityNo, setFullSeniorityNo] = useState("");
+  // Project code (e.g. NCG) — auto-filled from the project, but editable
+  const [projectCode, setProjectCode] = useState("");
+  // Live uniqueness check of the seniority number: idle | checking | taken | free | error
+  const [seniorityCheck, setSeniorityCheck] = useState({
+    status: "idle",
+    name: "",
+  });
 
   // Define project list with their codes
   const projects = [
@@ -40,6 +61,9 @@ const AddMember = () => {
       MembershipFees: "",
       MobileNumber: "",
       Email: "",
+      TransactionId: "",
+      Bank: "",
+      Branch: "",
       Image: null,
     },
     validationSchema: yup.object({
@@ -52,7 +76,10 @@ const AddMember = () => {
       SeniorityNo: yup
         .string()
         .required("Seniority number required")
-        .matches(/^[A-Z]{2,3}-\d{3,4}$/, "Invalid format (e.g., NCG-001)"),
+        .matches(
+          /^[A-Z]{2,5}-\d{3,4}$/,
+          "Invalid format (e.g., NCG-001) — code must be 2-5 letters",
+        ),
       MembershipType: yup.string().required("Membership type is required"),
       ApplicationNumber: yup
         .string()
@@ -73,9 +100,22 @@ const AddMember = () => {
         .string()
         .required("Email is required")
         .email("Enter valid email"),
+      TransactionId: yup.string().trim().max(50, "Too long"),
+      Bank: yup.string(),
+      Branch: yup.string().trim().max(60, "Too long"),
       Image: yup.mixed().nullable().notRequired(),
     }),
     onSubmit: (values) => {
+      if (seniorityCheck.status === "taken") {
+        toast.error(
+          `Seniority number ${values.SeniorityNo} already exists. Please use a different number.`,
+        );
+        return;
+      }
+      if (seniorityCheck.status === "checking") {
+        toast.info("Still checking the seniority number, please wait a moment.");
+        return;
+      }
       console.log("Step 1:", values);
       setCurrentStep(2);
     },
@@ -90,23 +130,70 @@ const AddMember = () => {
     }
   }, [formikStep1.values.MembershipType]);
 
-  // Update the full seniority number when project or seniority input changes
+  // Selecting a project fills in its default code; the code can then be edited
+  const handleProjectChange = (e) => {
+    const projectName = e.target.value;
+    formikStep1.setFieldValue("ProjectName", projectName);
+    const selectedProject = projects.find((p) => p.name === projectName);
+    setProjectCode(selectedProject ? selectedProject.code : "");
+  };
+
+  const handleProjectCodeChange = (e) => {
+    // Letters only, upper-case, max 5 (e.g. NCG, NCL, NCS or any other)
+    setProjectCode(
+      e.target.value
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 5),
+    );
+  };
+
+  // Update the full seniority number when the code or the number changes
   useEffect(() => {
-    if (formikStep1.values.ProjectName && seniorityInput) {
-      const selectedProject = projects.find(
-        (p) => p.name === formikStep1.values.ProjectName,
-      );
-      if (selectedProject) {
-        const paddedNumber = seniorityInput.padStart(3, "0");
-        const fullNumber = `${selectedProject.code}-${paddedNumber}`;
-        setFullSeniorityNo(fullNumber);
-        formikStep1.setFieldValue("SeniorityNo", fullNumber);
-      }
+    if (projectCode && seniorityInput) {
+      const paddedNumber = seniorityInput.padStart(3, "0");
+      const fullNumber = `${projectCode}-${paddedNumber}`;
+      setFullSeniorityNo(fullNumber);
+      formikStep1.setFieldValue("SeniorityNo", fullNumber);
     } else {
       setFullSeniorityNo("");
       formikStep1.setFieldValue("SeniorityNo", "");
     }
-  }, [formikStep1.values.ProjectName, seniorityInput]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectCode, seniorityInput]);
+
+  // Check (with a short delay) that the seniority number is not already used
+  useEffect(() => {
+    const seniorityNo = fullSeniorityNo;
+    if (!seniorityNo || !/^[A-Z]{2,5}-\d{3,4}$/.test(seniorityNo)) {
+      setSeniorityCheck({ status: "idle", name: "" });
+      return;
+    }
+    let cancelled = false;
+    setSeniorityCheck({ status: "checking", name: "" });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await axios.get(`${API_BASE}/members`);
+        const members = res.data.data || [];
+        const existing = members.find(
+          (m) =>
+            String(m.seniority_no || "").trim().toUpperCase() === seniorityNo,
+        );
+        if (cancelled) return;
+        setSeniorityCheck(
+          existing
+            ? { status: "taken", name: existing.name || "" }
+            : { status: "free", name: "" },
+        );
+      } catch (err) {
+        if (!cancelled) setSeniorityCheck({ status: "error", name: "" });
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [fullSeniorityNo]);
 
   const handleSeniorityInputChange = (e) => {
     const value = e.target.value.replace(/\D/g, "");
@@ -223,6 +310,10 @@ const AddMember = () => {
       const finalData = {
         name: formikStep1.values.Name,
         seniority_no: formikStep1.values.SeniorityNo,
+        projectname: formikStep1.values.ProjectName,
+        membership_transactionid: formikStep1.values.TransactionId.trim(),
+        membership_bank: formikStep1.values.Bank,
+        membership_branch: formikStep1.values.Branch.trim(),
         membershiptype: formikStep1.values.MembershipType,
         applicationno: String(formikStep1.values.ApplicationNumber),
         date: new Date(),
@@ -282,6 +373,8 @@ const AddMember = () => {
         formikStep3.resetForm();
         setSeniorityInput("");
         setFullSeniorityNo("");
+        setProjectCode("");
+        setSeniorityCheck({ status: "idle", name: "" });
         setIsFormCompleted(false);
         setCurrentStep(1);
       } catch (error) {
@@ -457,7 +550,7 @@ const AddMember = () => {
                   </label>
                   <select
                     name="ProjectName"
-                    onChange={formikStep1.handleChange}
+                    onChange={handleProjectChange}
                     onBlur={formikStep1.handleBlur}
                     value={formikStep1.values.ProjectName}
                     className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm"
@@ -482,19 +575,64 @@ const AddMember = () => {
                   <label className="block text-sm font-semibold text-gray-900 mb-2">
                     Seniority No <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="Enter Seniority No. (e.g., 001)"
-                    value={seniorityInput}
-                    onChange={handleSeniorityInputChange}
-                    onBlur={formikStep1.handleBlur}
-                    disabled={!formikStep1.values.ProjectName}
-                    maxLength="4"
-                    className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={projectCode}
+                      onChange={handleProjectCodeChange}
+                      disabled={!formikStep1.values.ProjectName}
+                      placeholder="Code"
+                      title="Project code — auto-filled from the project, you can change it (e.g. NCG, NCL, NCS)"
+                      maxLength="5"
+                      className="border border-gray-300 px-3 py-2.5 w-24 bg-white font-semibold text-purple-700 uppercase focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
+                    />
+                    <span className="self-center text-gray-500 font-semibold">
+                      -
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Number (e.g., 001)"
+                      value={seniorityInput}
+                      onChange={handleSeniorityInputChange}
+                      onBlur={formikStep1.handleBlur}
+                      disabled={!formikStep1.values.ProjectName}
+                      maxLength="4"
+                      className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  {formikStep1.values.ProjectName && (
+                    <p className="text-gray-400 text-xs mt-1">
+                      Code is filled from the project — you can change it if
+                      needed.
+                    </p>
+                  )}
                   {fullSeniorityNo && (
-                    <div className="text-green-600 text-sm mt-1 font-semibold">
+                    <div
+                      className={`text-sm mt-1 font-semibold ${
+                        seniorityCheck.status === "taken"
+                          ? "text-red-600"
+                          : "text-green-600"
+                      }`}
+                    >
                       Generated: {fullSeniorityNo}
+                      {seniorityCheck.status === "checking" && (
+                        <span className="text-gray-500 font-normal">
+                          {" "}
+                          — checking...
+                        </span>
+                      )}
+                      {seniorityCheck.status === "free" && (
+                        <span className="font-normal"> — available ✓</span>
+                      )}
+                      {seniorityCheck.status === "taken" && (
+                        <span className="font-normal">
+                          {" "}
+                          — already used
+                          {seniorityCheck.name
+                            ? ` by ${seniorityCheck.name}`
+                            : ""}
+                        </span>
+                      )}
                     </div>
                   )}
                   {formikStep1.touched.SeniorityNo &&
@@ -609,6 +747,70 @@ const AddMember = () => {
                         {formikStep1.errors.MembershipFees}
                       </div>
                     )}
+                </div>
+
+                {/* Membership fee payment — Transaction ID */}
+                <div>
+                  <label className="block text-sm font-semibold text-gray-900 mb-2">
+                    Transaction ID
+                  </label>
+                  <input
+                    type="text"
+                    name="TransactionId"
+                    onChange={formikStep1.handleChange}
+                    onBlur={formikStep1.handleBlur}
+                    value={formikStep1.values.TransactionId}
+                    placeholder="Membership fee Transaction / Cheque ID"
+                    className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm"
+                  />
+                  {formikStep1.touched.TransactionId &&
+                    formikStep1.errors.TransactionId && (
+                      <div className="text-red-500 text-xs mt-1">
+                        {formikStep1.errors.TransactionId}
+                      </div>
+                    )}
+                </div>
+
+                {/* Membership fee payment — Bank */}
+                <div>
+                  <label className="block text-sm font-semibold text-gray-900 mb-2">
+                    Bank
+                  </label>
+                  <select
+                    name="Bank"
+                    onChange={formikStep1.handleChange}
+                    onBlur={formikStep1.handleBlur}
+                    value={formikStep1.values.Bank}
+                    className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm"
+                  >
+                    <option value="">Select Bank</option>
+                    {BANKS.map((bank) => (
+                      <option key={bank} value={bank}>
+                        {bank}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Membership fee payment — Branch */}
+                <div>
+                  <label className="block text-sm font-semibold text-gray-900 mb-2">
+                    Branch
+                  </label>
+                  <input
+                    type="text"
+                    name="Branch"
+                    onChange={formikStep1.handleChange}
+                    onBlur={formikStep1.handleBlur}
+                    value={formikStep1.values.Branch}
+                    placeholder="Enter branch name"
+                    className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm"
+                  />
+                  {formikStep1.touched.Branch && formikStep1.errors.Branch && (
+                    <div className="text-red-500 text-xs mt-1">
+                      {formikStep1.errors.Branch}
+                    </div>
+                  )}
                 </div>
 
                 {/* Mobile Number */}

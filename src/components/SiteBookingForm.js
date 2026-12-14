@@ -18,14 +18,16 @@ const extractMessage = (data) => {
 export function SiteBookingForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState("");
+  // Full seniority number typed by the user, e.g. NCG-001
   const [seniorityInput, setSeniorityInput] = useState("");
-  const [fullSeniorityNo, setFullSeniorityNo] = useState("");
   const [isFetchingMember, setIsFetchingMember] = useState(false);
   const [memberFound, setMemberFound] = useState(false);
   const [familyParticulars, setFamilyParticulars] = useState([
     { name: "", age: "", relationship: "" },
   ]);
 
+  // Used only as a fallback to work out the project for older members that
+  // were saved before the project name was stored on the member
   const projects = [
     { name: "New City", code: "NCG" },
     { name: "New City 1", code: "NCS" },
@@ -50,7 +52,8 @@ export function SiteBookingForm() {
         .max(50, "Maximum 50 characters required")
         .matches(/^[A-Za-z\s]+$/, "Only letters and spaces allowed"),
       Date: yup.date().required("Date is required"),
-      ProjectName: yup.string().required("Project Name is required"),
+      // Project Name is no longer selected — it is filled from the member
+      ProjectName: yup.string(),
       SiteDimension: yup.string().required("Site Dimension is required"),
       TotalAmount: yup
         .number()
@@ -61,11 +64,17 @@ export function SiteBookingForm() {
       SeniorityNo: yup
         .string()
         .required("Seniority number required")
-        .matches(/^[A-Z]{2,3}-\d{3,4}$/, "Invalid format (e.g., NCG-001)"),
+        .matches(/^[A-Z]{2,5}-\d{3,4}$/, "Invalid format (e.g., NCG-001)"),
     }),
     validateOnChange: false,
     validateOnBlur: false,
     onSubmit: async (values, { resetForm }) => {
+      if (!memberFound) {
+        toast.error(
+          "Member not found for this seniority number. Please add the member first.",
+        );
+        return;
+      }
       // Family particulars: only validate rows where at least one field is filled
       for (let i = 0; i < familyParticulars.length; i++) {
         const fp = familyParticulars[i];
@@ -117,7 +126,6 @@ export function SiteBookingForm() {
         toast.success("Site booking created successfully!");
         resetForm();
         setSeniorityInput("");
-        setFullSeniorityNo("");
         setMemberFound(false);
         setFamilyParticulars([{ name: "", age: "", relationship: "" }]);
       } catch (error) {
@@ -140,24 +148,22 @@ export function SiteBookingForm() {
     },
   });
 
+  // When a complete seniority number is typed, fetch the member's details
   useEffect(() => {
-    if (formik.values.ProjectName && seniorityInput) {
-      const selectedProject = projects.find(
-        (p) => p.name === formik.values.ProjectName,
-      );
-      if (selectedProject) {
-        const paddedNumber = seniorityInput.padStart(3, "0");
-        const fullNumber = `${selectedProject.code}-${paddedNumber}`;
-        setFullSeniorityNo(fullNumber);
-        formik.setFieldValue("SeniorityNo", fullNumber);
-        fetchMemberDetails(fullNumber);
-      }
-    } else {
-      setFullSeniorityNo("");
-      formik.setFieldValue("SeniorityNo", "");
+    const seniorityNo = seniorityInput.trim();
+    formik.setFieldValue("SeniorityNo", seniorityNo);
+    if (!/^[A-Z]{2,5}-\d{3,4}$/.test(seniorityNo)) {
       setMemberFound(false);
+      formik.setFieldValue("Name", "");
+      formik.setFieldValue("ProjectName", "");
+      // keep the "created successfully" message after the form resets
+      if (seniorityNo) setSubmitMessage("");
+      return;
     }
-  }, [formik.values.ProjectName, seniorityInput]);
+    const timer = setTimeout(() => fetchMemberDetails(seniorityNo), 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seniorityInput]);
 
   const fetchMemberDetails = async (seniorityNo) => {
     setIsFetchingMember(true);
@@ -165,14 +171,22 @@ export function SiteBookingForm() {
     try {
       const response = await axios.get(`${API_BASE}/members`);
       const members = response.data.data || [];
-      const member = members.find((m) => m.seniority_no === seniorityNo);
+      const member = members.find(
+        (m) => String(m.seniority_no || "").trim().toUpperCase() === seniorityNo,
+      );
       if (member) {
         formik.setFieldValue("Name", member.name || "");
-        const project = projects.find((p) => seniorityNo.startsWith(p.code));
-        if (project) formik.setFieldValue("ProjectName", project.name);
+        // Project comes from the member; older members fall back to the code
+        const projectName =
+          member.projectname ||
+          projects.find((p) => seniorityNo.startsWith(`${p.code}-`))?.name ||
+          "";
+        formik.setFieldValue("ProjectName", projectName);
         setMemberFound(true);
-        setSubmitMessage("Member found! Name and Project auto-filled.");
+        setSubmitMessage("Member found! Details auto-filled.");
       } else {
+        formik.setFieldValue("Name", "");
+        formik.setFieldValue("ProjectName", "");
         setMemberFound(false);
         setSubmitMessage("Member not found with this seniority number.");
       }
@@ -185,7 +199,11 @@ export function SiteBookingForm() {
   };
 
   const handleSeniorityInputChange = (e) => {
-    const value = e.target.value.replace(/\D/g, "");
+    // Upper-case letters, digits and "-" only, e.g. NCG-001
+    const value = e.target.value
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, "")
+      .slice(0, 10);
     setSeniorityInput(value);
   };
 
@@ -239,53 +257,31 @@ export function SiteBookingForm() {
           onSubmit={formik.handleSubmit}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Project Name */}
-            <div>
-              <label className="font-semibold text-[14px] pb-1">
-                Project Name <span className="text-red-500">*</span>
-              </label>
-              <select
-                name="ProjectName"
-                onChange={formik.handleChange}
-                value={formik.values.ProjectName}
-                disabled={memberFound}
-                className="border border-gray-200 w-full p-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 rounded-md disabled:bg-gray-100 disabled:cursor-not-allowed"
-              >
-                <option value="">Select Project</option>
-                {projects.map((project) => (
-                  <option key={project.code} value={project.name}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-              {formik.touched.ProjectName && formik.errors.ProjectName && (
-                <div className="text-red-500 text-sm mt-1">
-                  {formik.errors.ProjectName}
-                </div>
-              )}
-            </div>
-
-            {/* Seniority Number */}
+            {/* Seniority Number — project is fetched from the member */}
             <div>
               <label className="font-semibold text-[14px] pb-1">
                 Seniority Number <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
-                placeholder="Enter number (e.g., 001)"
+                placeholder="Enter seniority number (e.g., NCG-001)"
                 value={seniorityInput}
                 onChange={handleSeniorityInputChange}
-                disabled={!formik.values.ProjectName}
-                maxLength="4"
-                className="border border-gray-200 p-2 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 rounded-md disabled:bg-gray-100 disabled:cursor-not-allowed"
+                className="border border-gray-200 p-2 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 rounded-md uppercase"
               />
-              {fullSeniorityNo && (
+              {seniorityInput && (
                 <div
-                  className={`text-sm mt-1 font-semibold ${memberFound ? "text-green-600" : "text-blue-600"}`}
+                  className={`text-sm mt-1 font-semibold ${
+                    memberFound ? "text-green-600" : "text-blue-600"
+                  }`}
                 >
                   {isFetchingMember
                     ? "Checking..."
-                    : `Generated: ${fullSeniorityNo}`}
+                    : memberFound
+                      ? "Member found ✓"
+                      : /^[A-Z]{2,5}-\d{3,4}$/.test(seniorityInput)
+                        ? ""
+                        : "Type the full number, e.g. NCG-001"}
                 </div>
               )}
               {formik.touched.SeniorityNo && formik.errors.SeniorityNo && (
@@ -293,6 +289,18 @@ export function SiteBookingForm() {
                   {formik.errors.SeniorityNo}
                 </div>
               )}
+            </div>
+
+            {/* Project (read-only, from the member) */}
+            <div>
+              <label className="font-semibold text-[14px] pb-1">Project</label>
+              <input
+                type="text"
+                value={formik.values.ProjectName}
+                readOnly
+                placeholder="Auto-filled from member"
+                className="border border-gray-200 p-2 w-full bg-gray-100 rounded-md cursor-not-allowed"
+              />
             </div>
 
             {/* Name */}

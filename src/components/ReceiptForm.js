@@ -107,11 +107,28 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
   const [memberAddresses, setMemberAddresses] = useState([]);
 
   const [seniorityInput, setSeniorityInput] = useState("");
+  // Project code (e.g. NCG) — filled from the project, but can be changed manually
+  const [projectCode, setProjectCode] = useState(
+    PROJECT_TYPES.find(
+      (p) => p.name === (initialData.projectType || defaultFormData.projectType),
+    )?.code || "",
+  );
 
   const ADMIN_NAMES = ["Vanita", "Sonakshi", "Anitha"];
   const [createdBy, setCreatedBy] = useState(ADMIN_NAMES[0]);
 
-  const [transactionIds, setTransactionIds] = useState([""]);
+  // Each Transaction ID says which payment item it is for ("" = all items)
+  const [transactionIds, setTransactionIds] = useState([{ id: "", item: "" }]);
+
+  // Membership fee payment (Share + Membership Fee + Admission Fee + Share Fee).
+  // Pre-filled from the member's Add Membership details when available.
+  const [membershipTxn, setMembershipTxn] = useState({
+    checked: false,
+    id: "",
+    bank: "",
+    branch: "",
+    fromMember: false,
+  });
 
   const [selectedBanks, setSelectedBanks] = useState([
     { bank: "State Bank Of India", branch: "" },
@@ -155,23 +172,26 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
 
   const addTransactionId = () => {
     if (transactionIds.length < 3) {
-      setTransactionIds([...transactionIds, ""]);
+      setTransactionIds([...transactionIds, { id: "", item: "" }]);
     }
   };
 
   const removeTransactionId = (index) => {
     if (transactionIds.length > 1) {
-      const updated = transactionIds.filter((_, i) => i !== index);
-      setTransactionIds(updated);
-      formik.setFieldValue("chequeNo", updated[0] || "");
+      setTransactionIds(transactionIds.filter((_, i) => i !== index));
     }
   };
 
-  const updateTransactionId = (index, value) => {
-    const updated = [...transactionIds];
-    updated[index] = value;
+  // field = "id" (the transaction number) or "item" (which payment item it is for)
+  const updateTransactionId = (index, field, value) => {
+    const updated = transactionIds.map((t, i) =>
+      i === index ? { ...t, [field]: value } : t,
+    );
     setTransactionIds(updated);
-    formik.setFieldValue("chequeNo", updated[0] || "");
+  };
+
+  const updateMembershipTxn = (field, value) => {
+    setMembershipTxn((prev) => ({ ...prev, [field]: value }));
   };
 
   const addBank = () => {
@@ -270,6 +290,30 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
           formik.setFieldValue("siteDimension", siteBookingFound.sitedimension);
         }
 
+        // Project name saved on the member (the code may have been typed manually)
+        const memberProject =
+          memberFound?.projectname || siteBookingFound?.projectname;
+        if (
+          memberProject &&
+          PROJECT_TYPES.some((p) => p.name === memberProject)
+        ) {
+          formik.setFieldValue("projectType", memberProject);
+        }
+
+        // Membership fee payment details entered in Add Membership
+        const mTxn = memberFound?.membership_transactionid || "";
+        setMembershipTxn({
+          checked: !!mTxn,
+          id: mTxn,
+          bank: memberFound?.membership_bank || "",
+          branch: memberFound?.membership_branch || "",
+          fromMember: !!(
+            mTxn ||
+            memberFound?.membership_bank ||
+            memberFound?.membership_branch
+          ),
+        });
+
         const addresses = [];
         if (memberFound?.permanentaddress)
           addresses.push({
@@ -306,6 +350,13 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
           );
         }
       } else {
+        setMembershipTxn({
+          checked: false,
+          id: "",
+          bank: "",
+          branch: "",
+          fromMember: false,
+        });
         setMemberValidationMessage(
           "❌ Member not found. Please add member first in Members or Site Booking.",
         );
@@ -385,28 +436,59 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
     checkMemberAndReceipts(formik.values.seniorityNumber);
   }, [formik.values.seniorityNumber]);
 
-  // auto-build full seniority number when project or digits change
+  // auto-build full seniority number when the code or digits change
   useEffect(() => {
-    if (formik.values.projectType && seniorityInput) {
-      const selectedProject = PROJECT_TYPES.find(
-        (p) => p.name === formik.values.projectType,
-      );
-      if (selectedProject) {
-        const padded = seniorityInput.padStart(3, "0");
-        formik.setFieldValue(
-          "seniorityNumber",
-          `${selectedProject.code}-${padded}`,
-        );
-      }
+    if (projectCode && seniorityInput) {
+      const padded = seniorityInput.padStart(3, "0");
+      formik.setFieldValue("seniorityNumber", `${projectCode}-${padded}`);
     } else {
       formik.setFieldValue("seniorityNumber", "");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formik.values.projectType, seniorityInput]);
+  }, [projectCode, seniorityInput]);
+
+  // Choosing a project fills its default code; the code can then be edited
+  const handleProjectTypeChange = (e) => {
+    const projectName = e.target.value;
+    formik.setFieldValue("projectType", projectName);
+    const selected = PROJECT_TYPES.find((p) => p.name === projectName);
+    setProjectCode(selected ? selected.code : "");
+  };
+
+  const handleProjectCodeChange = (e) => {
+    setProjectCode(
+      e.target.value
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 5),
+    );
+  };
 
   const handleSeniorityInputChange = (e) => {
-    setSeniorityInput(e.target.value.replace(/\D/g, "").slice(0, 3));
+    setSeniorityInput(e.target.value.replace(/\D/g, "").slice(0, 4));
   };
+
+  // Keep the validated fields (chequeNo / bankName / branch) in sync with the
+  // transaction + bank rows and the membership payment block
+  useEffect(() => {
+    const firstTxn =
+      transactionIds.find((t) => t.id && t.id.trim())?.id.trim() ||
+      (membershipTxn.checked ? membershipTxn.id.trim() : "");
+    const useMembershipBank =
+      !selectedBanks[0]?.bank && membershipTxn.checked && membershipTxn.bank;
+    formik.setFieldValue("chequeNo", firstTxn || "");
+    formik.setFieldValue(
+      "bankName",
+      useMembershipBank ? membershipTxn.bank : selectedBanks[0]?.bank || "",
+    );
+    formik.setFieldValue(
+      "branch",
+      useMembershipBank
+        ? membershipTxn.branch
+        : selectedBanks[0]?.branch || "",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactionIds, membershipTxn, selectedBanks]);
 
   // Validate payment items
   const validatePaymentItems = () => {
@@ -710,18 +792,18 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
         pdf.save(filename);
         toast.info("📄 Receipt PDF downloaded. Saving & emailing...");
 
-        const checkedBookingAdvances = bookingAdvanceRows.filter(
-          (row) => row.checked && parseFloat(row.amount || 0) > 0,
-        );
-        const paymentTypeStr = [
-          ...paymentItems
-            .filter((i) => i.checked && parseFloat(i.amount || 0) > 0)
-            .map((i) => i.name),
-          ...checkedBookingAdvances.map((_, i) =>
-            checkedBookingAdvances.length > 1
-              ? `Booking Advance ${i + 1}`
-              : "Booking Advance",
+        // Same rows as printed on the receipt (membership items = "Membership Fee")
+        const receiptRows = getReceiptRows();
+        const paymentTypeStr = receiptRows.map((r) => r.name).join(", ");
+        const transactionIdStr = [
+          ...new Set(
+            receiptRows
+              .filter((r) => r.transactionId)
+              .map((r) => `${r.transactionId} (${r.name})`),
           ),
+        ].join(", ");
+        const bankStr = [
+          ...new Set(receiptRows.map((r) => r.bank).filter(Boolean)),
         ].join(", ");
 
         try {
@@ -736,12 +818,9 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
             email: formik.values.Email,
             paymentmode: formik.values.paymentMode,
             paymenttype: paymentTypeStr,
-            transactionid: transactionIds.filter(Boolean).join(", "),
+            transactionid: transactionIdStr,
             dimension: formik.values.siteDimension || "N/A",
-            bank: selectedBanks
-              .map((b) => b.bank)
-              .filter(Boolean)
-              .join(", "),
+            bank: bankStr,
             created_by: createdBy,
             pdfBase64,
             pdfFilename: filename,
@@ -894,28 +973,108 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
   const adjustedTotal = getAdjustedTotal();
   const amountInWords = numberToWords(adjustedTotal);
 
+  // Rows of the top table (S.No / Dimension / Payment Type / ... / Amount).
+  // Share + Membership Fee + Admission Fee + Share Fee are shown together as
+  // ONE "Membership Fee" row (the Particulars table still lists them one by one).
+  const MEMBERSHIP_ROW_NAME = "Membership Fee";
+
   const getAllCheckedItems = () => {
+    const membershipAmount = adjustedItems.reduce(
+      (sum, item) =>
+        MEMBERSHIP_BREAKDOWN[item.name] !== undefined &&
+        item.checked &&
+        parseFloat(item.amount) > 0
+          ? sum + parseFloat(item.amount)
+          : sum,
+      0,
+    );
+    const membershipRow =
+      membershipAmount > 0
+        ? [
+            {
+              name: MEMBERSHIP_ROW_NAME,
+              amount: membershipAmount,
+              checked: true,
+              isMembership: true,
+            },
+          ]
+        : [];
+
     const items = adjustedItems.filter(
       (item) =>
         item.checked &&
         parseFloat(item.amount) > 0 &&
-        !MEMBERSHIP_BREAKDOWN[item.name],
+        MEMBERSHIP_BREAKDOWN[item.name] === undefined,
     );
 
-    const checkedAdvanceRows = bookingAdvanceRows.filter(
+    const checkedAdvanceCount = bookingAdvanceRows.filter(
       (row) => row.checked && parseFloat(row.amount) > 0,
-    );
+    ).length;
+    let advanceNo = 0;
+    const advanceItems = [];
+    bookingAdvanceRows.forEach((row, originalIndex) => {
+      if (!(row.checked && parseFloat(row.amount) > 0)) return;
+      advanceNo += 1;
+      advanceItems.push({
+        name:
+          checkedAdvanceCount > 1
+            ? `Booking Advance ${advanceNo}`
+            : "Booking Advance",
+        amount: adjustedAdvance[originalIndex]?.amount ?? row.amount,
+        checked: true,
+      });
+    });
 
-    const advanceItems = checkedAdvanceRows.map((row, i) => ({
-      name:
-        checkedAdvanceRows.length > 1
-          ? `Booking Advance ${i + 1}`
-          : "Booking Advance",
-      amount: adjustedAdvance[i]?.amount ?? row.amount,
-      checked: true,
-    }));
+    return [...membershipRow, ...items, ...advanceItems];
+  };
 
-    return [...items, ...advanceItems];
+  const isMembershipIncluded = () =>
+    getAllCheckedItems().some((row) => row.isMembership);
+
+  // Transaction ID shown on a row of the receipt
+  const getRowTransactionId = (row, otherRowIndex) => {
+    if (row.isMembership && membershipTxn.checked && membershipTxn.id.trim()) {
+      return membershipTxn.id.trim();
+    }
+    const filled = transactionIds.filter((t) => t.id && t.id.trim());
+    const forThisItem = filled
+      .filter((t) => t.item === row.name)
+      .map((t) => t.id.trim());
+    if (forThisItem.length) return forThisItem.join(", ");
+    const forAll = filled.filter((t) => !t.item).map((t) => t.id.trim());
+    if (!forAll.length) return "";
+    if (row.isMembership) return forAll[0];
+    return forAll[otherRowIndex] || forAll[0];
+  };
+
+  // Bank + branch shown on a row of the receipt
+  const getRowBank = (row, otherRowIndex) => {
+    if (row.isMembership && membershipTxn.checked && membershipTxn.bank) {
+      return { bank: membershipTxn.bank, branch: membershipTxn.branch };
+    }
+    const entry = row.isMembership
+      ? selectedBanks[0]
+      : selectedBanks[otherRowIndex] || selectedBanks[0];
+    return { bank: entry?.bank || "", branch: entry?.branch || "" };
+  };
+
+  // Each row with its transaction id / bank / branch already worked out
+  const getReceiptRows = () => {
+    let otherIndex = 0;
+    return getAllCheckedItems().map((row) => {
+      const idx = row.isMembership ? 0 : otherIndex++;
+      const isMembershipWithOwnPayment =
+        row.isMembership && membershipTxn.checked && membershipTxn.id.trim();
+      const isCash =
+        formik.values.paymentMode === "Cash" && !isMembershipWithOwnPayment;
+      const { bank, branch } = getRowBank(row, idx);
+      return {
+        ...row,
+        transactionId: isCash ? "" : getRowTransactionId(row, idx),
+        bank: isCash ? "" : bank,
+        branch: isCash ? "" : branch,
+      };
+    });
   };
 
   const ReceiptContent = () => {
@@ -1143,9 +1302,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
             </tr>
           </thead>
           <tbody>
-            {getAllCheckedItems().map((item, index) => {
-              const bank = selectedBanks[index];
-              const transactionId = transactionIds[index];
+            {getReceiptRows().map((item, index) => {
               return (
                 <tr key={index}>
                   <td
@@ -1196,7 +1353,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
                       fontSize: "11px",
                     }}
                   >
-                     {formik.values.paymentMode === "Cash" ? "" : bank?.bank || selectedBanks[0]?.bank || ""}
+                    {item.bank}
                   </td>
                   <td
                     style={{
@@ -1206,7 +1363,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
                       fontSize: "11px",
                     }}
                   >
-                     {formik.values.paymentMode === "Cash" ? "" : bank?.branch || selectedBanks[0]?.branch || ""}
+                    {item.branch}
                   </td>
                   <td
                     style={{
@@ -1216,7 +1373,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
                       fontSize: "11px",
                     }}
                   >
- {formik.values.paymentMode === "Cash" ? "" : transactionId || transactionIds[0] || ""}
+                    {item.transactionId}
                   </td>
                   <td
                     style={{
@@ -1507,7 +1664,7 @@ body { background: white !important; }
                   <select
                     name="projectType"
                     value={formik.values.projectType}
-                    onChange={formik.handleChange}
+                    onChange={handleProjectTypeChange}
                     onBlur={formik.handleBlur}
                     className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
                   >
@@ -1525,17 +1682,22 @@ body { background: white !important; }
                     Seniority Number <span className="text-red-500">*</span>
                   </label>
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-1.5 text-sm font-semibold bg-purple-100 text-purple-700 border border-purple-300 rounded-md whitespace-nowrap">
-                      {PROJECT_TYPES.find(
-                        (p) => p.name === formik.values.projectType,
-                      )?.code || "---"}
-                    </span>
+                    <input
+                      type="text"
+                      value={projectCode}
+                      onChange={handleProjectCodeChange}
+                      placeholder="Code"
+                      maxLength={5}
+                      title="Project code — filled from the project, you can change it (e.g. NCG, NCL, NCS)"
+                      className="w-20 px-2 py-1.5 text-sm font-semibold bg-purple-50 text-purple-700 border border-purple-300 rounded-md uppercase focus:outline-none focus:ring-1 focus:ring-purple-500"
+                    />
+                    <span className="text-gray-500 font-semibold">-</span>
                     <input
                       type="text"
                       value={seniorityInput}
                       onChange={handleSeniorityInputChange}
                       placeholder="001"
-                      maxLength={3}
+                      maxLength={4}
                       className={`w-full px-3 py-1.5 text-sm border rounded-md focus:outline-none focus:ring-1 ${
                         formik.touched.seniorityNumber &&
                         formik.errors.seniorityNumber
@@ -1633,47 +1795,151 @@ body { background: white !important; }
                   </select>
                 </div>
 
-                {/* Transaction IDs */}
-                
-                 {formik.values.paymentMode !== "Cash" && (
-                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Transaction ID <span className="text-red-500">*</span>
-                    <span className="text-gray-400 ml-1">(max 3)</span>
-                  </label>
-                  {transactionIds.map((tid, index) => (
-                    <div key={index} className="flex gap-2 mb-2">
+                {/* Membership fee payment — shown when the receipt includes the
+                    membership fee (Share / Membership Fee / Admission Fee / Share Fee) */}
+                {isMembershipIncluded() && (
+                  <div className="md:col-span-2 border border-purple-200 bg-purple-50 rounded-md p-3">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer">
                       <input
-                        type="text"
-                        value={tid}
+                        type="checkbox"
+                        checked={membershipTxn.checked}
                         onChange={(e) =>
-                          updateTransactionId(index, e.target.value)
+                          updateMembershipTxn("checked", e.target.checked)
                         }
-                        placeholder={`Transaction ID ${index + 1}`}
-                        className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        className="w-3.5 h-3.5 cursor-pointer"
                       />
-                      {transactionIds.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeTransactionId(index)}
-                          className="px-3 py-1.5 text-sm bg-red-100 text-red-600 rounded-md hover:bg-red-200"
-                        >
-                          ✕
-                        </button>
+                      Membership — separate Transaction ID for the Membership
+                      Fee
+                      {membershipTxn.fromMember && (
+                        <span className="font-normal text-purple-600">
+                          (filled from Add Membership)
+                        </span>
                       )}
-                    </div>
-                  ))}
-                  {transactionIds.length < 3 && (
-                    <button
-                      type="button"
-                      onClick={addTransactionId}
-                      className="text-xs text-purple-600 hover:text-purple-800 font-medium"
-                    >
-                      + Add Transaction ID
-                    </button>
-                  )}
-              </div>
-                 )}
+                    </label>
+                    {membershipTxn.checked && (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
+                        <input
+                          type="text"
+                          value={membershipTxn.id}
+                          onChange={(e) =>
+                            updateMembershipTxn("id", e.target.value)
+                          }
+                          placeholder="Membership Transaction ID"
+                          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                        <select
+                          value={membershipTxn.bank}
+                          onChange={(e) =>
+                            updateMembershipTxn("bank", e.target.value)
+                          }
+                          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        >
+                          <option value="">Bank (same as below)</option>
+                          {banks.map((bank) => (
+                            <option key={bank} value={bank}>
+                              {bank}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={membershipTxn.branch}
+                          onChange={(e) =>
+                            updateMembershipTxn("branch", e.target.value)
+                          }
+                          placeholder="Branch"
+                          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                      </div>
+                    )}
+                    <p className="text-xs text-gray-500 mt-1">
+                      Shown on the "Membership Fee" row of the receipt.
+                    </p>
+                  </div>
+                )}
+
+                {/* Transaction IDs — each one says which payment item it is for */}
+                {formik.values.paymentMode !== "Cash" && (
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Transaction ID <span className="text-red-500">*</span>
+                      <span className="text-gray-400 ml-1">(max 3)</span>
+                    </label>
+                    {transactionIds.map((tid, index) => {
+                      const rowNames = getAllCheckedItems().map((r) => r.name);
+                      const itemMissing =
+                        tid.item && !rowNames.includes(tid.item);
+                      return (
+                        <div key={index} className="mb-2">
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={tid.id}
+                              onChange={(e) =>
+                                updateTransactionId(index, "id", e.target.value)
+                              }
+                              placeholder={`Transaction ID ${index + 1}`}
+                              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
+                            />
+                            <select
+                              value={tid.item}
+                              onChange={(e) =>
+                                updateTransactionId(
+                                  index,
+                                  "item",
+                                  e.target.value,
+                                )
+                              }
+                              title="Which payment item is this transaction for?"
+                              className="w-56 px-2 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
+                            >
+                              <option value="">For: All payment items</option>
+                              {rowNames.map((name) => (
+                                <option key={name} value={name}>
+                                  For: {name}
+                                </option>
+                              ))}
+                              {itemMissing && (
+                                <option value={tid.item}>
+                                  For: {tid.item} (not selected)
+                                </option>
+                              )}
+                            </select>
+                            {transactionIds.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeTransactionId(index)}
+                                className="px-3 py-1.5 text-sm bg-red-100 text-red-600 rounded-md hover:bg-red-200"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                          {itemMissing && (
+                            <p className="text-xs text-orange-600 mt-0.5">
+                              "{tid.item}" is not selected in Payment Items —
+                              this ID will not show on the receipt.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {transactionIds.length < 3 && (
+                      <button
+                        type="button"
+                        onClick={addTransactionId}
+                        className="text-xs text-purple-600 hover:text-purple-800 font-medium"
+                      >
+                        + Add Transaction ID
+                      </button>
+                    )}
+                    {formik.touched.chequeNo && formik.errors.chequeNo && (
+                      <p className="text-red-500 text-xs mt-0.5">
+                        {formik.errors.chequeNo}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Paid Amount */}
                 <div>

@@ -360,6 +360,26 @@ export function MemberList() {
                     selectedMember.membershiptype,
                   )}
                   {field(
+                    "Project Name",
+                    "projectname",
+                    selectedMember.projectname,
+                  )}
+                  {field(
+                    "Membership Transaction ID",
+                    "membership_transactionid",
+                    selectedMember.membership_transactionid,
+                  )}
+                  {field(
+                    "Membership Bank",
+                    "membership_bank",
+                    selectedMember.membership_bank,
+                  )}
+                  {field(
+                    "Membership Branch",
+                    "membership_branch",
+                    selectedMember.membership_branch,
+                  )}
+                  {field(
                     "Membership Day",
                     "membershipday",
                     selectedMember.membershipday,
