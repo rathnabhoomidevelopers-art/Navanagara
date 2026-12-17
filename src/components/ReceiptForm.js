@@ -1628,6 +1628,12 @@ body { background: white !important; }
           Receipt Form
         </h2>
         <form onSubmit={formik.handleSubmit}>
+          {/* Suggestions for the Bank text boxes (any bank name can be typed) */}
+          <datalist id="receipt-bank-suggestions">
+            {banks.map((bank) => (
+              <option key={bank} value={bank} />
+            ))}
+          </datalist>
           <div className="no-print bg-[#FAF9FF] rounded-lg shadow-sm p-5">
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1827,20 +1833,17 @@ body { background: white !important; }
                           placeholder="Membership Transaction ID"
                           className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
                         />
-                        <select
+                        <input
+                          type="text"
+                          list="receipt-bank-suggestions"
                           value={membershipTxn.bank}
                           onChange={(e) =>
                             updateMembershipTxn("bank", e.target.value)
                           }
+                          placeholder="Bank (blank = same as below)"
+                          autoComplete="off"
                           className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
-                        >
-                          <option value="">Bank (same as below)</option>
-                          {banks.map((bank) => (
-                            <option key={bank} value={bank}>
-                              {bank}
-                            </option>
-                          ))}
-                        </select>
+                        />
                         <input
                           type="text"
                           value={membershipTxn.branch}
@@ -1983,20 +1986,17 @@ body { background: white !important; }
                     {selectedBanks.map((bankEntry, index) => (
                       <div key={index} className="flex gap-2 mb-2 items-start">
                         <div className="flex-1">
-                          <select
+                          <input
+                            type="text"
+                            list="receipt-bank-suggestions"
                             value={bankEntry.bank}
                             onChange={(e) =>
                               updateBankField(index, "bank", e.target.value)
                             }
+                            placeholder="Enter bank name"
+                            autoComplete="off"
                             className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
-                          >
-                            <option value="">Select Bank</option>
-                            {banks.map((bank) => (
-                              <option key={bank} value={bank}>
-                                {bank}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </div>
                         <div className="flex-1">
                           <input

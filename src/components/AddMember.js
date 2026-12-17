@@ -776,20 +776,23 @@ const AddMember = () => {
                   <label className="block text-sm font-semibold text-gray-900 mb-2">
                     Bank
                   </label>
-                  <select
+                  {/* Free text — common banks are suggested while typing */}
+                  <input
+                    type="text"
                     name="Bank"
+                    list="addmember-bank-suggestions"
                     onChange={formikStep1.handleChange}
                     onBlur={formikStep1.handleBlur}
                     value={formikStep1.values.Bank}
+                    placeholder="Enter bank name"
+                    autoComplete="off"
                     className="border border-gray-300 px-4 py-2.5 w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent rounded text-sm"
-                  >
-                    <option value="">Select Bank</option>
+                  />
+                  <datalist id="addmember-bank-suggestions">
                     {BANKS.map((bank) => (
-                      <option key={bank} value={bank}>
-                        {bank}
-                      </option>
+                      <option key={bank} value={bank} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
 
                 {/* Membership fee payment — Branch */}
