@@ -118,13 +118,17 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
   const [createdBy, setCreatedBy] = useState(ADMIN_NAMES[0]);
 
   // Each Transaction ID says which payment item it is for ("" = all items)
-  const [transactionIds, setTransactionIds] = useState([{ id: "", item: "" }]);
+  // and its own payment mode ("" = same as the Payment Mode above)
+  const [transactionIds, setTransactionIds] = useState([
+    { id: "", item: "", mode: "" },
+  ]);
 
   // Membership fee payment (Share + Membership Fee + Admission Fee + Share Fee).
   // Pre-filled from the member's Add Membership details when available.
   const [membershipTxn, setMembershipTxn] = useState({
     checked: false,
     id: "",
+    mode: "", // "" = same as the Payment Mode above
     bank: "",
     branch: "",
     fromMember: false,
@@ -172,7 +176,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
 
   const addTransactionId = () => {
     if (transactionIds.length < 3) {
-      setTransactionIds([...transactionIds, { id: "", item: "" }]);
+      setTransactionIds([...transactionIds, { id: "", item: "", mode: "" }]);
     }
   };
 
@@ -182,7 +186,8 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
     }
   };
 
-  // field = "id" (the transaction number) or "item" (which payment item it is for)
+  // field = "id" (the transaction number), "item" (which payment item it is for)
+  // or "mode" (its payment mode; "" = same as the Payment Mode above)
   const updateTransactionId = (index, field, value) => {
     const updated = transactionIds.map((t, i) =>
       i === index ? { ...t, [field]: value } : t,
@@ -305,6 +310,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
         setMembershipTxn({
           checked: !!mTxn,
           id: mTxn,
+          mode: "",
           bank: memberFound?.membership_bank || "",
           branch: memberFound?.membership_branch || "",
           fromMember: !!(
@@ -353,6 +359,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
         setMembershipTxn({
           checked: false,
           id: "",
+          mode: "",
           bank: "",
           branch: "",
           fromMember: false,
@@ -816,7 +823,10 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
             amountpaid: adjustedTotal,
             mobilenumber: formik.values.phoneNumber,
             email: formik.values.Email,
-            paymentmode: formik.values.paymentMode,
+            // every mode used on this receipt, e.g. "UPI, Cheque"
+            paymentmode:
+              [...new Set(receiptRows.map((r) => r.paymentMode))].join(", ") ||
+              formik.values.paymentMode,
             paymenttype: paymentTypeStr,
             transactionid: transactionIdStr,
             dimension: formik.values.siteDimension || "N/A",
@@ -1031,20 +1041,31 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
   const isMembershipIncluded = () =>
     getAllCheckedItems().some((row) => row.isMembership);
 
-  // Transaction ID shown on a row of the receipt
-  const getRowTransactionId = (row, otherRowIndex) => {
+  // Payment mode of a transaction row ("" = same as the Payment Mode above)
+  const modeOf = (t) => t.mode || formik.values.paymentMode;
+
+  // Transaction ID + payment mode shown on a row of the receipt
+  const getRowPayment = (row, otherRowIndex) => {
     if (row.isMembership && membershipTxn.checked && membershipTxn.id.trim()) {
-      return membershipTxn.id.trim();
+      return { id: membershipTxn.id.trim(), mode: modeOf(membershipTxn) };
     }
-    const filled = transactionIds.filter((t) => t.id && t.id.trim());
-    const forThisItem = filled
-      .filter((t) => t.item === row.name)
-      .map((t) => t.id.trim());
-    if (forThisItem.length) return forThisItem.join(", ");
-    const forAll = filled.filter((t) => !t.item).map((t) => t.id.trim());
-    if (!forAll.length) return "";
-    if (row.isMembership) return forAll[0];
-    return forAll[otherRowIndex] || forAll[0];
+    // A row counts if it has an ID, or is marked Cash (cash needs no ID)
+    const filled = transactionIds.filter(
+      (t) => (t.id && t.id.trim()) || modeOf(t) === "Cash",
+    );
+    const join = (list) => ({
+      id: list
+        .map((t) => (t.id || "").trim())
+        .filter(Boolean)
+        .join(", "),
+      mode: [...new Set(list.map(modeOf))].join(", "),
+    });
+    const forThisItem = filled.filter((t) => t.item === row.name);
+    if (forThisItem.length) return join(forThisItem);
+    const forAll = filled.filter((t) => !t.item);
+    if (!forAll.length) return { id: "", mode: formik.values.paymentMode };
+    if (row.isMembership) return join([forAll[0]]);
+    return join([forAll[otherRowIndex] || forAll[0]]);
   };
 
   // Bank + branch shown on a row of the receipt
@@ -1058,19 +1079,25 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
     return { bank: entry?.bank || "", branch: entry?.branch || "" };
   };
 
-  // Each row with its transaction id / bank / branch already worked out
+  // Each row with its payment mode / transaction id / bank / branch worked out
   const getReceiptRows = () => {
     let otherIndex = 0;
     return getAllCheckedItems().map((row) => {
       const idx = row.isMembership ? 0 : otherIndex++;
       const isMembershipWithOwnPayment =
         row.isMembership && membershipTxn.checked && membershipTxn.id.trim();
-      const isCash =
-        formik.values.paymentMode === "Cash" && !isMembershipWithOwnPayment;
+      // Payment Mode "Cash" above = the whole receipt is cash
+      // (except a membership fee that has its own transaction)
+      const pay =
+        formik.values.paymentMode === "Cash" && !isMembershipWithOwnPayment
+          ? { id: "", mode: "Cash" }
+          : getRowPayment(row, idx);
+      const isCash = pay.mode === "Cash";
       const { bank, branch } = getRowBank(row, idx);
       return {
         ...row,
-        transactionId: isCash ? "" : getRowTransactionId(row, idx),
+        paymentMode: pay.mode,
+        transactionId: isCash ? "" : pay.id,
         bank: isCash ? "" : bank,
         branch: isCash ? "" : branch,
       };
@@ -1343,7 +1370,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
                       fontSize: "11px",
                     }}
                   >
-                    {formik.values.paymentMode}
+                    {item.paymentMode}
                   </td>
                   <td
                     style={{
@@ -1785,6 +1812,9 @@ body { background: white !important; }
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">
                     Payment Mode <span className="text-red-500">*</span>
+                    <span className="text-gray-400 ml-1">
+                      (default — each Transaction ID can have its own)
+                    </span>
                   </label>
                   <select
                     name="paymentMode"
@@ -1823,7 +1853,26 @@ body { background: white !important; }
                       )}
                     </label>
                     {membershipTxn.checked && (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mt-2">
+                        <select
+                          value={membershipTxn.mode || formik.values.paymentMode}
+                          onChange={(e) =>
+                            updateMembershipTxn(
+                              "mode",
+                              e.target.value === formik.values.paymentMode
+                                ? ""
+                                : e.target.value,
+                            )
+                          }
+                          title="Payment mode of the membership fee"
+                          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        >
+                          {paymentModes.map((mode) => (
+                            <option key={mode} value={mode}>
+                              Mode: {mode}
+                            </option>
+                          ))}
+                        </select>
                         <input
                           type="text"
                           value={membershipTxn.id}
@@ -1875,13 +1924,37 @@ body { background: white !important; }
                       return (
                         <div key={index} className="mb-2">
                           <div className="flex gap-2">
+                            <select
+                              value={modeOf(tid)}
+                              onChange={(e) =>
+                                updateTransactionId(
+                                  index,
+                                  "mode",
+                                  e.target.value === formik.values.paymentMode
+                                    ? ""
+                                    : e.target.value,
+                                )
+                              }
+                              title="Payment mode of this transaction"
+                              className="w-44 px-2 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
+                            >
+                              {paymentModes.map((mode) => (
+                                <option key={mode} value={mode}>
+                                  Mode: {mode}
+                                </option>
+                              ))}
+                            </select>
                             <input
                               type="text"
                               value={tid.id}
                               onChange={(e) =>
                                 updateTransactionId(index, "id", e.target.value)
                               }
-                              placeholder={`Transaction ID ${index + 1}`}
+                              placeholder={
+                                modeOf(tid) === "Cash"
+                                  ? "Cash — no ID needed"
+                                  : `Transaction ID ${index + 1}`
+                              }
                               className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-purple-500"
                             />
                             <select
