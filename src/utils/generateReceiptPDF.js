@@ -112,6 +112,7 @@ export const layoutFromRecord = (receipt, address = "") => {
   };
   const modes = splitList(receipt.paymentmode);
   const banks = splitList(receipt.bank);
+  const branches = splitList(receipt.branch);
   const one = (list) => (list.length <= 1 ? list[0] || "" : list.join(", "));
   const row = (name, amount) => {
     const mode = one(modes) || receipt.paymentmode || "";
@@ -120,7 +121,7 @@ export const layoutFromRecord = (receipt, address = "") => {
       name,
       paymentMode: mode,
       bank: cash ? "" : one(banks),
-      branch: "",
+      branch: cash ? "" : one(branches),
       transactionId: cash ? "" : txnFor(name) || (taggedFormat ? "" : txnText),
       amount,
     };
@@ -171,6 +172,72 @@ export const layoutFromRecord = (receipt, address = "") => {
   );
 
   return { address, rows, particulars, total, rebuilt: true };
+};
+
+// ─── Edits made in the Receipts list ─────────────────────────────────────────
+// The saved rows are what was printed. If Bank / Branch / Payment Mode /
+// Transaction ID was changed in the Receipts list afterwards, put the new
+// values on the rows. A field that still matches what was saved is left alone.
+const joinUnique = (list) => [...new Set(list.filter(Boolean))].join(", ");
+const isCashRow = (r) => String(r.paymentMode || "").toLowerCase() === "cash";
+
+// One value → every row; one value per row (same count) → row by row;
+// anything else → the whole text on every row.
+const spread = (rows, value, key, skipCash) => {
+  const list = splitList(value);
+  const target = rows
+    .map((_, i) => i)
+    .filter((i) => !skipCash || !isCashRow(rows[i]));
+  if (list.length > 1 && list.length === target.length) {
+    target.forEach((i, k) => (rows[i][key] = list[k]));
+  } else {
+    const v = list.join(", ");
+    target.forEach((i) => (rows[i][key] = v));
+  }
+};
+
+export const applyRecordEdits = (layout, receipt) => {
+  const rows = layout.rows.map((r) => ({ ...r }));
+  const changed = (value, saved) =>
+    value !== undefined && value !== null && String(value).trim() !== saved;
+
+  if (changed(receipt.paymentmode, joinUnique(rows.map((r) => r.paymentMode))))
+    spread(rows, receipt.paymentmode, "paymentMode", false);
+  if (changed(receipt.bank, joinUnique(rows.map((r) => r.bank))))
+    spread(rows, receipt.bank, "bank", true);
+  if (changed(receipt.branch, joinUnique(rows.map((r) => r.branch))))
+    spread(rows, receipt.branch, "branch", true);
+
+  const savedTxn = joinUnique(
+    rows.filter((r) => r.transactionId).map((r) => `${r.transactionId} (${r.name})`),
+  );
+  if (changed(receipt.transactionid, savedTxn)) {
+    const t = String(receipt.transactionid);
+    if (/\([^)]+\)/.test(t)) {
+      // "ID (Item), ID (Item)" → each row gets the IDs for its item
+      const pairs = [];
+      const re = /([^,(]+?)\s*\(([^)]+)\)/g;
+      let m;
+      while ((m = re.exec(t))) pairs.push([m[1].trim(), m[2].trim()]);
+      rows.forEach((r) => {
+        r.transactionId = pairs
+          .filter(([, item]) => item === r.name)
+          .map(([id]) => id)
+          .join(", ");
+      });
+    } else {
+      spread(rows, t, "transactionId", true);
+    }
+  }
+  // Cash rows never show a bank, branch or transaction ID
+  rows.forEach((r) => {
+    if (isCashRow(r)) {
+      r.bank = "";
+      r.branch = "";
+      r.transactionId = "";
+    }
+  });
+  return { ...layout, rows };
 };
 
 // ─── Main export ──────────────────────────────────────────────────────────────
@@ -233,7 +300,9 @@ export const generateReceiptPDF = async (receipt) => {
   // ── Strategy 2: Re-generate on the fly (edited receipts, or no stored PDF) ──
   // Receipts saved before the "layout" snapshot get their rows worked out from
   // the record, plus the member's address, so they keep the full receipt layout.
-  if (!(receipt.layout && Array.isArray(receipt.layout.rows) && receipt.layout.rows.length)) {
+  if (receipt.layout && Array.isArray(receipt.layout.rows) && receipt.layout.rows.length) {
+    receipt = { ...receipt, layout: applyRecordEdits(receipt.layout, receipt) };
+  } else {
     let address = "";
     try {
       const res = await fetch(`${API_BASE}/members`);

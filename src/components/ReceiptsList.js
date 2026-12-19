@@ -68,9 +68,17 @@ export function ReceiptList() {
   const handleSearchChange = (e) => setSearchQuery(e.target.value);
   const clearSearch = () => setSearchQuery("");
 
+  // Branch: saved on the receipt; receipts made before the branch field existed
+  // take it from the receipt's printed rows
+  const branchOf = (r) => {
+    if (r?.branch !== undefined && r?.branch !== null) return r.branch;
+    const rows = r?.layout?.rows || [];
+    return [...new Set(rows.map((x) => x.branch).filter(Boolean))].join(", ");
+  };
+
   const handleViewDetails = async (member) => {
     setSelectedMember(member);
-    setEditData(member);
+    setEditData({ ...member, branch: branchOf(member) });
     setIsModalOpen(true);
     setIsEditing(false);
     setMemberImage(null);
@@ -573,7 +581,8 @@ export function ReceiptList() {
                     "paymentmode",
                     selectedMember.paymentmode,
                   )}
-                  {editField("Select Bank", "bank", selectedMember.bank)}
+                  {editField("Bank", "bank", selectedMember.bank)}
+                  {editField("Branch", "branch", branchOf(selectedMember))}
                   {isSuperAdmin && (
                     <div className="border-b border-gray-200 pb-4">
                       <dt className="inline font-semibold">Created By: </dt>

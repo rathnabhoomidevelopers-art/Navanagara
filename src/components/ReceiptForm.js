@@ -687,6 +687,9 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
         const bankStr = [
           ...new Set(receiptRows.map((r) => r.bank).filter(Boolean)),
         ].join(", ");
+        const branchStr = [
+          ...new Set(receiptRows.map((r) => r.branch).filter(Boolean)),
+        ].join(", ");
 
         try {
           const receiptPayload = {
@@ -706,6 +709,7 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
             transactionid: transactionIdStr,
             dimension: formik.values.siteDimension || "N/A",
             bank: bankStr,
+            branch: branchStr,
             created_by: createdBy,
             pdfBase64,
             pdfFilename: filename,
