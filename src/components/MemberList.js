@@ -25,6 +25,27 @@ export function MemberList() {
   const [editData, setEditData] = useState({});
   const [memberToDelete, setMemberToDelete] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Search by name, seniority no., mobile, membership type, project, email or application no.
+  const q = searchQuery.trim().toLowerCase();
+  const filteredMembers = q
+    ? Memberdetails.filter((m) =>
+        [
+          m.name,
+          m.seniority_no,
+          m.mobile,
+          m.membershiptype,
+          m.projectname,
+          m.email,
+          m.applicationno,
+        ].some((v) =>
+          String(v ?? "")
+            .toLowerCase()
+            .includes(q),
+        ),
+      )
+    : Memberdetails;
 
   useEffect(() => {
     axios
@@ -121,8 +142,48 @@ export function MemberList() {
   return (
     <div>
       <Header />
-      <div className="px-[50px] pt-[50px] font-semibold text-[24px]">
-        All Member List
+      <div className="px-[50px] pt-[50px] flex justify-between items-center">
+        <h1 className="font-semibold text-[24px]">All Member List</h1>
+
+        {/* Search bar */}
+        <div className="relative w-[340px]">
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Search name, seniority no., mobile..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full px-4 py-2 pr-10 border border-gray-300 rounded-lg text-[14px] focus:outline-none focus:ring-2 focus:ring-[#8356D6] focus:border-transparent"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                title="Clear search"
+                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            ) : (
+              <svg
+                className="absolute right-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            )}
+          </div>
+          {searchQuery && (
+            <div className="absolute top-full mt-2 text-sm text-gray-600">
+              Found {filteredMembers.length} result
+              {filteredMembers.length !== 1 ? "s" : ""}
+            </div>
+          )}
+        </div>
       </div>
       <div className="w-full max-w-[1120px] mx-auto p-6">
         <div className="overflow-hidden rounded-2xl shadow-lg">
@@ -140,7 +201,7 @@ export function MemberList() {
               </tr>
             </thead>
             <tbody className="bg-white">
-              {Memberdetails.map((member, rowIndex) => (
+              {filteredMembers.map((member, rowIndex) => (
                 <tr
                   key={rowIndex}
                   className="border-b border-gray-200 text-start text-[14px] hover:bg-purple-50 transition-colors duration-200"
@@ -196,6 +257,11 @@ export function MemberList() {
               ))}
             </tbody>
           </table>
+          {searchQuery && filteredMembers.length === 0 && (
+            <div className="bg-white px-6 py-10 text-center text-gray-500 text-[14px]">
+              No members match "{searchQuery}".
+            </div>
+          )}
           {Memberdetails.length === 0 && (
             <div className="p-6 text-center text-red-600">Not found.</div>
           )}

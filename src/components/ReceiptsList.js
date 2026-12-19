@@ -157,7 +157,13 @@ export function ReceiptList() {
       {isEditing && !selectedMember?.cancelled ? (
         <input
           name={name}
-          value={editData[name] || ""}
+          // Dates get a date picker (stored value is an ISO date like 2026-12-17T00:00:00Z)
+          type={name === "date" ? "date" : "text"}
+          value={
+            name === "date"
+              ? String(editData.date || "").slice(0, 10)
+              : editData[name] || ""
+          }
           onChange={handleEditChange}
           className="border border-gray-300 rounded px-2 py-1 text-sm ml-1"
         />

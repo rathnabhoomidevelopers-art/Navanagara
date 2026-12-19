@@ -834,6 +834,42 @@ const ReceiptForm = ({ initialData = {}, onReceiptGenerate = null }) => {
             created_by: createdBy,
             pdfBase64,
             pdfFilename: filename,
+            // What the receipt prints, so it can be rebuilt in the same layout
+            // if the receipt is edited later (new date, name, etc.)
+            layout: {
+              address: formik.values.flatNumber || "",
+              rows: receiptRows.map((r) => ({
+                name: r.name,
+                paymentMode: r.paymentMode || "",
+                bank: r.bank || "",
+                branch: r.branch || "",
+                transactionId: r.transactionId || "",
+                amount: Number(r.amount) || 0,
+              })),
+              particulars: [
+                ...adjustedItems.map((item) => ({
+                  name: item.name,
+                  amount:
+                    item.checked && parseFloat(item.amount) > 0
+                      ? Number(item.amount)
+                      : null,
+                })),
+                ...bookingAdvanceRows.map((row, index) => {
+                  const amt =
+                    row.checked && parseFloat(row.amount) > 0
+                      ? Number(adjustedAdvance[index]?.amount ?? row.amount)
+                      : null;
+                  return {
+                    name:
+                      bookingAdvanceRows.length > 1
+                        ? `Booking Advance ${index + 1}`
+                        : "Booking Advance",
+                    amount: amt && amt > 0 ? amt : null,
+                  };
+                }),
+              ],
+              total: Number(adjustedTotal) || 0,
+            },
           };
 
           const response = await axios.post(
